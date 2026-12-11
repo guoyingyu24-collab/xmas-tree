@@ -950,10 +950,11 @@
       depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: true, fog: false
     });
     var pts = new THREE.Points(geo, mat);
+    var portrait = window.innerWidth / window.innerHeight < 0.95;
     pts.position.set(
-      (Math.random() - 0.5) * 70,
-      16 + Math.random() * 10,
-      -42 - Math.random() * 22
+      (Math.random() - 0.5) * (portrait ? 24 : 70),
+      15 + Math.random() * (portrait ? 17 : 10),
+      portrait ? -30 - Math.random() * 12 : -42 - Math.random() * 22
     );
     scene.add(pts);
     fireworks.push({ points: pts, vels: vels, age: 0, life: 1.4 + Math.random() * 0.7 });
@@ -997,7 +998,15 @@
   var velY = 0;
   var targetTilt = 0;
   var tilt = 0;
-  var camDist = 18.5;
+  // 竖屏时水平视野很窄，拉远相机 + 加大 fov，才能看到两侧的山和烟花
+  function applyViewForAspect() {
+    var aspect = window.innerWidth / window.innerHeight;
+    var portrait = aspect < 0.95;
+    camera.fov = portrait ? 52 : 42;
+    camera.updateProjectionMatrix();
+    return portrait ? 21 : 18.5;
+  }
+  var camDist = applyViewForAspect();
   var pulse = 0;
   var explodeTarget = 0;
   var explodeP = 0;
@@ -1092,8 +1101,8 @@
 
   window.addEventListener('resize', function () {
     camera.aspect = window.innerWidth / window.innerHeight;
-    camera.updateProjectionMatrix();
     renderer.setSize(window.innerWidth, window.innerHeight);
+    camDist = applyViewForAspect();
   });
 
   // ---------- 音乐：Web Audio 合成《铃儿响叮当》 ----------
@@ -1103,6 +1112,7 @@
   var reverbGain = null;
   var musicPlaying = false;
   var loopTimer = null;
+  var activeOscillators = [];
   var musicBtn = document.getElementById('musicBtn');
   var volSlider = document.getElementById('vol');
   var volume = 0.8;
@@ -1150,6 +1160,11 @@
     if (convolver) g.connect(convolver);
     osc.start(when);
     osc.stop(when + dur + 0.05);
+    activeOscillators.push(osc);
+    osc.onended = function () {
+      var idx = activeOscillators.indexOf(osc);
+      if (idx >= 0) activeOscillators.splice(idx, 1);
+    };
   }
 
   function scheduleLoop(when) {
@@ -1204,6 +1219,12 @@
     if (musicPlaying) {
       musicPlaying = false;
       clearTimeout(loopTimer);
+      loopTimer = null;
+      // 立即掐掉所有已排程的音符，否则暂停后还会响完一整首、再播放就叠音
+      for (var ai = activeOscillators.length - 1; ai >= 0; ai--) {
+        try { activeOscillators[ai].stop(); } catch (err) { }
+      }
+      activeOscillators = [];
       musicBtn.classList.remove('on');
       musicBtn.textContent = '♪ 铃儿响叮当';
     } else {
